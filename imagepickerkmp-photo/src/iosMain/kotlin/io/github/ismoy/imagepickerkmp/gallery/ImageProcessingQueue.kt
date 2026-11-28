@@ -34,6 +34,7 @@ internal class ImageProcessingQueue(
 
     companion object {
         private const val MAX_CONCURRENT = 3
+        private const val JPEG_EXTENSION = "jpg"
     }
 
     private val results = mutableListOf<GalleryPhotoResult>()
@@ -129,7 +130,10 @@ internal class ImageProcessingQueue(
         val processed = ImageOptimizer.processImageFromURL(url, compressionLevel)
             ?: throw Exception("Failed to process image")
 
-        val tempURL = ImageProcessor.saveImageToTempDirectory(processed.data)
+        // Without compression the original bytes come back untouched (HEIC, PNG, ...): keep their
+        // real extension and MIME type instead of labelling everything as JPEG
+        val extension = if (compressionLevel == null) url.fileExtensionOr(JPEG_EXTENSION) else JPEG_EXTENSION
+        val tempURL = ImageProcessor.saveDataToTempDirectory(processed.data, "${NSUUID().UUIDString}.$extension")
             ?: throw Exception("Failed to save processed image")
 
         val exifData = if (includeExif) {
@@ -144,7 +148,7 @@ internal class ImageProcessingQueue(
             height = processed.height,
             fileName = tempURL.lastPathComponent,
             fileSize = processed.data.length.toLong(),
-            mimeType = "image/jpeg",
+            mimeType = extensionToMimeType(extension),
             exif = exifData
         )
     }
@@ -206,7 +210,8 @@ internal class ImageProcessingQueue(
     private fun createFallbackResultFromURL(url: NSURL, index: Int): GalleryPhotoResult? {
         return try {
             val imageData = NSData.dataWithContentsOfURL(url) ?: return null
-            val tempURL = ImageProcessor.saveDataToTempDirectory(imageData, "fallback_$index.jpg")
+            val extension = url.fileExtensionOr(JPEG_EXTENSION)
+            val tempURL = ImageProcessor.saveDataToTempDirectory(imageData, "fallback_$index.$extension")
 
             if (tempURL != null) {
                 var width = 0
@@ -221,9 +226,9 @@ internal class ImageProcessingQueue(
                     uri = tempURL.absoluteString ?: "",
                     width = width,
                     height = height,
-                    fileName = tempURL.lastPathComponent ?: "fallback_$index.jpg",
+                    fileName = tempURL.lastPathComponent ?: "fallback_$index.$extension",
                     fileSize = imageData.length.toLong(),
-                    mimeType = "image/jpeg",
+                    mimeType = extensionToMimeType(extension),
                     exif = null
                 )
             } else {
@@ -234,3 +239,6 @@ internal class ImageProcessingQueue(
         }
     }
 }
+
+private fun NSURL.fileExtensionOr(default: String): String =
+    pathExtension?.lowercase()?.takeIf { it.isNotEmpty() } ?: default

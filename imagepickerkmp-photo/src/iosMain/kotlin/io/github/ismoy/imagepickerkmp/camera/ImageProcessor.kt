@@ -22,14 +22,18 @@ import platform.UIKit.UIImageJPEGRepresentation
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 internal object ImageProcessor {
 
-    fun processImage(image: UIImage, compressionLevel: CompressionLevel): NSData? {
+    /**
+     * Resizes and JPEG-compresses a camera photo. [metadata] (the picker's
+     * `UIImagePickerControllerMediaMetadata`) is written into the result, see [JpegMetadataEncoder].
+     */
+    fun processImage(image: UIImage, compressionLevel: CompressionLevel, metadata: Map<*, *>? = null): NSData? {
         return try {
             var result: NSData? = null
             autoreleasepool {
                 val quality = compressionLevel.toQualityValue()
                 val maxDimension = compressionLevel.toMaxDimension().toDouble()
                 val processedImage = resizeImageIfNeeded(image, maxDimension)
-                result = UIImageJPEGRepresentation(processedImage, quality)
+                result = JpegMetadataEncoder.encode(processedImage, metadata, quality)
             }
             result
         } catch (e: Exception) {
