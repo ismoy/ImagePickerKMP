@@ -272,6 +272,18 @@ class CropPipelineIosTest {
         assertNull(properties.sub("{Exif}")?.objectForKey("DateTimeOriginal".ns()))
     }
 
+    @Test
+    fun metadata_keptInCircularPngCrops() = runBlocking {
+        val result = cropImage(
+            photoWithMetadata(),
+            CropRequest(CropArea.Pixels(0, 0, 200, 200), circular = true)
+        ).getOrThrow()
+        assertEquals("image/png", result.mimeType)
+        val properties = metadataOf(result)
+        assertEquals("2024:05:06 07:08:09", properties.sub("{Exif}")?.objectForKey("DateTimeOriginal".ns()))
+        assertEquals("TestMake", properties.sub("{TIFF}")?.objectForKey("Make".ns()))
+    }
+
     // ───────────── exact size ─────────────
 
     @Test

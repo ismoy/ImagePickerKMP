@@ -67,7 +67,7 @@ suspend fun cropImage(photo: PhotoResult, request: CropRequest = CropRequest()):
             request.toPlan(width, height)
         }
         if (result != null) {
-            Result.success(result.copy(exif = result.exif ?: photo.exif))
+            Result.success(result.withExifOf(photo, request.output.metadata))
         } else {
             Result.failure(CropException("Could not crop ${photo.fileName ?: photo.uri}"))
         }

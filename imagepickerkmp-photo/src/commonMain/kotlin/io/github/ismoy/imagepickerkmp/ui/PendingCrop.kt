@@ -144,7 +144,7 @@ internal fun PendingCropHost(
                 cropConfig = cropConfig,
                 onAccept = { cropped ->
                     state.clear()
-                    currentOnResult(cropped.copy(exif = cropped.exif ?: photo.exif))
+                    currentOnResult(cropped)
                 },
                 onCancel = {
                     state.clear()

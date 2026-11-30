@@ -398,7 +398,7 @@ CropConfig(
 | `maxWidth` / `maxHeight` | `null` | Scale down to fit, keeping the aspect ratio; never scales up. For a 512 × 512 avatar, use both with a locked `"1:1"` ratio. |
 | `format` | `AUTO` | PNG when the result needs transparency (circular crop), JPEG otherwise. iOS cannot encode WebP and uses `AUTO` instead. A circular crop saved as JPEG gets a black background. |
 | `quality` | `null` | 95 on Android, 90 on iOS. PNG ignores it. |
-| `metadata` | `WITHOUT_LOCATION` | EXIF copied from the original photo: date, camera, lens, exposure… `ALL` also keeps the GPS location, `NONE` keeps nothing. Orientation is reset (the crop is upright) and the size is updated. Android and iOS only; Desktop and web crops have no metadata. |
+| `metadata` | `WITHOUT_LOCATION` | EXIF copied from the original photo: date, camera, lens, exposure… `ALL` also keeps the GPS location, `NONE` keeps nothing. Orientation is reset (the crop is upright) and the size is updated. Android and iOS only; Desktop and web crops have no metadata. The cropped `PhotoResult.exif` follows the same choice. |
 
 The crop is exported from the original photo at full resolution. To keep memory bounded with 4K/8K photos, Android decodes only the part of the photo the crop needs (subsampled when the output is smaller), iOS decodes at the resolution the output needs within a budget based on the device's memory, and running out of memory retries at a lower resolution instead of crashing.
 

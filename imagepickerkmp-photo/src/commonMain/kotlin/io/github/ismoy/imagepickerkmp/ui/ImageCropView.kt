@@ -83,6 +83,7 @@ import io.github.ismoy.imagepickerkmp.crop.fitAspectRatio
 import io.github.ismoy.imagepickerkmp.crop.mirrorHorizontally
 import io.github.ismoy.imagepickerkmp.crop.totalRotationDegrees
 import io.github.ismoy.imagepickerkmp.crop.visibleCropBounds
+import io.github.ismoy.imagepickerkmp.crop.withExifOf
 import io.github.ismoy.imagepickerkmp.picker.PhotoResult
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -493,7 +494,7 @@ internal fun ImageCropEditor(
                 if (plan != null) {
                     cropConfig.onCropApplied?.invoke(plan.toCropRequest(turns, straighten, circular, cropConfig.output))
                 }
-                currentOnAccept(result)
+                currentOnAccept(result.withExifOf(photoResult, cropConfig.output.metadata))
             }
             currentOnError != null -> {
                 shouldApplyCrop = false
