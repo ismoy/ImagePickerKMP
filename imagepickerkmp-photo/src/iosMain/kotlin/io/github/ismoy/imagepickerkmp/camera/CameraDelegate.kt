@@ -12,9 +12,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import platform.UIKit.UIImage
-import platform.UIKit.UIImagePNGRepresentation
 import platform.UIKit.UIImagePickerController
 import platform.UIKit.UIImagePickerControllerDelegateProtocol
+import platform.UIKit.UIImagePickerControllerMediaMetadata
 import platform.UIKit.UIImagePickerControllerOriginalImage
 import platform.UIKit.UINavigationControllerDelegateProtocol
 import platform.darwin.NSObject
@@ -22,6 +22,9 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
+
+private const val MAX_JPEG_QUALITY = 1.0
+private const val JPEG_MIME_TYPE = "image/jpeg"
 
 @OptIn(ExperimentalForeignApi::class)
 internal class CameraDelegate(
@@ -42,9 +45,11 @@ internal class CameraDelegate(
                 dismissPicker(picker)
                 return
             }
+        // EXIF / TIFF of the capture; the UIImage itself carries only the pixels
+        val metadata = didFinishPickingMediaWithInfo[UIImagePickerControllerMediaMetadata] as? Map<*, *>
         picker.dismissViewControllerAnimated(true) {
             CoroutineScope(Dispatchers.Default).launch {
-                processCapturedImage(image, picker)
+                processCapturedImage(image, metadata)
             }
         }
     }
@@ -56,13 +61,16 @@ internal class CameraDelegate(
     }
 
     @OptIn(NativeRuntimeApi::class, BetaInteropApi::class)
-    private fun processCapturedImage(image: UIImage, picker: UIImagePickerController) {
+    private fun processCapturedImage(image: UIImage, metadata: Map<*, *>?) {
         try {
             autoreleasepool {
+                // Both paths write JPEG with the capture metadata. Without compression the photo
+                // keeps its full size at the highest JPEG quality (it used to be a PNG without
+                // metadata, saved under a .jpg name).
                 val processedData = if (compressionLevel != null) {
-                    ImageProcessor.processImage(image, compressionLevel)
+                    ImageProcessor.processImage(image, compressionLevel, metadata)
                 } else {
-                    UIImagePNGRepresentation(image)
+                    JpegMetadataEncoder.encode(image, metadata, quality = MAX_JPEG_QUALITY)
                 }
             
             if (processedData != null) {
@@ -83,6 +91,7 @@ internal class CameraDelegate(
                         height = image.size.useContents { height.toInt() },
                         fileName = tempURL.lastPathComponent,
                         fileSize = fileSizeInBytes,
+                        mimeType = JPEG_MIME_TYPE,
                         exif = exifData
                     )
                     dispatch_async(dispatch_get_main_queue()) {
