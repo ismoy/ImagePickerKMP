@@ -189,7 +189,7 @@ class ImagePickerKMPConfigTest {
         assertFalse(config.cropConfig.aspectRatioLocked)
         assertTrue(config.cropConfig.circularCrop)
         assertTrue(config.cropConfig.squareCrop)
-        assertFalse(config.cropConfig.freeformCrop)
+        assertTrue(config.cropConfig.freeformCrop)
     }
 
     @Test

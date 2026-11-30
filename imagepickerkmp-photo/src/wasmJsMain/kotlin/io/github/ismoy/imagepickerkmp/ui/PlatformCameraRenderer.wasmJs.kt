@@ -24,6 +24,9 @@ private fun currentTimeMillis(): Double = js("Date.now()")
 internal actual fun PlatformCameraRenderer(
     config: ImagePickerConfig
 ) {
+    val pendingCrop = rememberPendingCropState(
+        resolvePickerCropConfig(config.enableCrop, config.cameraCaptureConfig)
+    )
     val launchKey = remember { currentTimeMillis().toString() }
 
     LaunchedEffect(launchKey) {
@@ -52,7 +55,7 @@ internal actual fun PlatformCameraRenderer(
                                     width = 0,
                                     height = 0
                                 )
-                                config.onPhotoCaptured(photoResult)
+                                if (pendingCrop.offer(photoResult)) config.onCropPending() else config.onPhotoCaptured(photoResult)
                                 input.remove()
                             })
                             reader.readAsDataURL(file)
@@ -75,4 +78,12 @@ internal actual fun PlatformCameraRenderer(
             config.onError(e)
         }
     }
+
+    PendingCropHost(
+        state = pendingCrop,
+        onResult = config.onPhotoCaptured,
+        onCancel = config.onDismiss,
+        onError = config.onError,
+        onBatchResult = { photos -> photos.firstOrNull()?.let(config.onPhotoCaptured) }
+    )
 }

@@ -365,7 +365,7 @@ player.seekTo(30_000L)
 |---------|:-------:|:---:|:-------:|:------:|:----:|
 | Photo — Camera | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Photo — Gallery | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Photo — Crop | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Photo — Crop | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Photo — EXIF | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Video — Camera | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Video — Gallery | ✅ | ✅ | ✅ | ✅ | ✅ |

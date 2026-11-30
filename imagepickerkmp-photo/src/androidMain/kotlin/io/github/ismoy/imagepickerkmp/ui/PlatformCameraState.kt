@@ -143,6 +143,13 @@ internal class PlatformCameraState(
         cropCancelled = true
     }
 
+    /** Closes the crop editor and reports that the photo could not be cropped. */
+    fun failCrop(error: Exception) {
+        showCropView = false
+        photoForCrop = null
+        config.onError(error)
+    }
+
     fun onCropCancelledEffectHandled() {
         cropCancelled = false
         config.onDismiss()

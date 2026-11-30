@@ -263,382 +263,229 @@ fun CompressionComparisonTool() {
 
 ## Image Crop Examples
 
+When `cropConfig.enabled` is `true`, the picker opens the crop editor right after the user takes or picks a single photo, and `picker.result` receives the cropped photo. The editor works on Android, iOS, Desktop and the web.
+
 ### Simple Crop with Default Options
 
 ```kotlin
 @Composable
 fun SimpleCropExample() {
-    var selectedImage by remember { mutableStateOf<ByteArray?>(null) }
-    var showCropView by remember { mutableStateOf(false) }
-    var croppedImageBytes by remember { mutableStateOf<ByteArray?>(null) }
-
     val picker = rememberImagePickerKMP(
-        config = ImagePickerKMPConfig()
+        config = ImagePickerKMPConfig(cropConfig = CropConfig(enabled = true))
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Button(
-            onClick = { picker.launchGallery(allowMultiple = false) },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Select Image to Crop")
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Button(onClick = { picker.launchGallery(allowMultiple = false) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Select and crop an image")
         }
 
         when (val result = picker.result) {
             is ImagePickerResult.Success -> {
-                val imageBytes = result.photos.first().photoBytes
-                selectedImage = imageBytes
-
+                val cropped = result.photos.first()
+                val bitmap = remember(cropped) { cropped.loadImageBitmap() }
                 Spacer(modifier = Modifier.height(16.dp))
-                Text("Original Image:")
-                Image(
-                    bitmap = imageBytes.toComposeImageBitmap(),
-                    contentDescription = "Original image",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                    contentScale = ContentScale.Crop
-                )
-
-                Button(
-                    onClick = { showCropView = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Crop Image")
+                Text("Cropped image: ${cropped.width} × ${cropped.height}")
+                bitmap?.let {
+                    Image(
+                        bitmap = it,
+                        contentDescription = "Cropped image",
+                        modifier = Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(8.dp)),
+                        contentScale = ContentScale.Fit
+                    )
                 }
             }
-            is ImagePickerResult.Error -> {
-                Text("Error: ${result.exception.message}")
-            }
-            else -> { /* Idle, Dismissed, Loading */ }
+            is ImagePickerResult.Error -> Text("Error: ${result.exception.message}")
+            else -> { /* Idle, Loading, Dismissed */ }
         }
-
-        croppedImageBytes?.let { croppedBytes ->
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("Cropped Image:")
-            Image(
-                bitmap = croppedBytes.toComposeImageBitmap(),
-                contentDescription = "Cropped image",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-                contentScale = ContentScale.Crop
-            )
-        }
-    }
-
-    if (showCropView && selectedImage != null) {
-        ImageCropView(
-            originalImageBytes = selectedImage!!,
-            onCropComplete = { croppedBytes ->
-                croppedImageBytes = croppedBytes
-                showCropView = false
-            },
-            onDismiss = { showCropView = false }
-        )
     }
 }
 ```
 
 ### Crop with Aspect Ratio Selection
 
+Choose which aspect ratios the editor offers and which one it starts with. `CropConfig.FREE` lets the user crop any shape and `CropConfig.ORIGINAL` keeps the photo's own ratio.
+
 ```kotlin
 @Composable
 fun CropWithAspectRatios() {
-    var selectedImage by remember { mutableStateOf<ByteArray?>(null) }
-    var showCropView by remember { mutableStateOf(false) }
-    var croppedImageBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var selectedAspectRatio by remember { mutableStateOf<AspectRatio?>(null) }
-
     val picker = rememberImagePickerKMP(
-        config = ImagePickerKMPConfig()
+        config = ImagePickerKMPConfig(
+            cropConfig = CropConfig(
+                enabled = true,
+                circularCrop = false,
+                aspectRatios = listOf(CropConfig.FREE, "1:1", "4:3", "16:9", "9:16"),
+                initialAspectRatio = "4:3"
+            )
+        )
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Button(
-            onClick = { picker.launchGallery(allowMultiple = false) },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Select Image to Crop")
-        }
-
-        when (val result = picker.result) {
-            is ImagePickerResult.Success -> {
-                val imageBytes = result.photos.first().photoBytes
-                selectedImage = imageBytes
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text("Select Aspect Ratio:")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(onClick = { selectedAspectRatio = AspectRatio.SQUARE }) {
-                        Text("1:1")
-                    }
-                    Button(onClick = { selectedAspectRatio = AspectRatio.RATIO_4_3 }) {
-                        Text("4:3")
-                    }
-                    Button(onClick = { selectedAspectRatio = AspectRatio.RATIO_16_9 }) {
-                        Text("16:9")
-                    }
-                    Button(onClick = { selectedAspectRatio = AspectRatio.RATIO_9_16 }) {
-                        Text("9:16")
-                    }
-                }
-
-                selectedAspectRatio?.let { ratio ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("Selected: ${ratio.displayName}")
-
-                    Button(
-                        onClick = { showCropView = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Crop with ${ratio.displayName} Ratio")
-                    }
-                }
-            }
-            is ImagePickerResult.Error -> {
-                Text("Error: ${result.exception.message}")
-            }
-            else -> { /* Idle, Dismissed, Loading */ }
-        }
-
-        croppedImageBytes?.let { croppedBytes ->
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("Cropped Image (${selectedAspectRatio?.displayName}):")
-            Image(
-                bitmap = croppedBytes.toComposeImageBitmap(),
-                contentDescription = "Cropped image",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-                contentScale = ContentScale.Crop
-            )
-        }
+    Button(onClick = { picker.launchGallery(allowMultiple = false) }) {
+        Text("Crop with aspect ratios")
     }
 
-    if (showCropView && selectedImage != null && selectedAspectRatio != null) {
-        ImageCropView(
-            originalImageBytes = selectedImage!!,
-            onCropComplete = { croppedBytes ->
-                croppedImageBytes = croppedBytes
-                showCropView = false
-            },
-            onDismiss = { showCropView = false },
-            initialAspectRatio = selectedAspectRatio
-        )
+    (picker.result as? ImagePickerResult.Success)?.photos?.firstOrNull()?.let { cropped ->
+        Text("Cropped to ${cropped.width} × ${cropped.height}")
     }
 }
 ```
 
-### Advanced Crop with Custom Configuration
+### Square Avatar from the Camera
+
+A circular 1:1 crop the user cannot change, saved as a small PNG.
 
 ```kotlin
 @Composable
-fun AdvancedCropExample() {
-    var selectedImage by remember { mutableStateOf<ByteArray?>(null) }
-    var showCropView by remember { mutableStateOf(false) }
-    var croppedImageBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var allowFreeform by remember { mutableStateOf(true) }
-    var enableZoom by remember { mutableStateOf(true) }
-    var showGrid by remember { mutableStateOf(true) }
-
+fun CameraAvatarExample() {
     val picker = rememberImagePickerKMP(
-        config = ImagePickerKMPConfig()
+        config = ImagePickerKMPConfig(
+            cropConfig = CropConfig(
+                enabled = true,
+                circularCrop = true,
+                squareCrop = false,
+                aspectRatioLocked = true,
+                initialAspectRatio = "1:1",
+                output = CropOutputConfig(maxWidth = 512, maxHeight = 512, format = CropOutputFormat.PNG)
+            )
+        )
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Button(
-            onClick = { picker.launchGallery(allowMultiple = false) },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Select Image to Crop")
-        }
-
-        when (val result = picker.result) {
-            is ImagePickerResult.Success -> {
-                val imageBytes = result.photos.first().photoBytes
-                selectedImage = imageBytes
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text("Crop Configuration:")
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = allowFreeform,
-                        onCheckedChange = { allowFreeform = it }
-                    )
-                    Text("Allow Freeform Crop")
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = enableZoom,
-                        onCheckedChange = { enableZoom = it }
-                    )
-                    Text("Enable Zoom")
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = showGrid,
-                        onCheckedChange = { showGrid = it }
-                    )
-                    Text("Show Grid Lines")
-                }
-
-                Button(
-                    onClick = { showCropView = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Open Crop View")
-                }
-            }
-            is ImagePickerResult.Error -> {
-                Text("Error: ${result.exception.message}")
-            }
-            else -> { /* Idle, Dismissed, Loading */ }
-        }
-
-        croppedImageBytes?.let { croppedBytes ->
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("Cropped Image:")
-            Image(
-                bitmap = croppedBytes.toComposeImageBitmap(),
-                contentDescription = "Cropped image",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-                contentScale = ContentScale.Crop
-            )
-        }
+    Button(onClick = { picker.launchCamera() }) {
+        Text("Take a profile photo")
     }
 
-    if (showCropView && selectedImage != null) {
-        ImageCropView(
-            originalImageBytes = selectedImage!!,
-            onCropComplete = { croppedBytes ->
-                croppedImageBytes = croppedBytes
-                showCropView = false
-            },
-            onDismiss = { showCropView = false },
-            allowFreeformCrop = allowFreeform,
-            enableZoom = enableZoom,
-            showGridLines = showGrid
-        )
+    (picker.result as? ImagePickerResult.Success)?.photos?.firstOrNull()?.let { avatar ->
+        val bitmap = remember(avatar) { avatar.loadImageBitmap() }
+        bitmap?.let { Image(bitmap = it, contentDescription = "Avatar", modifier = Modifier.size(128.dp)) }
     }
 }
 ```
 
-### Direct Camera Capture with Crop
+### Crop Several Photos
 
 ```kotlin
 @Composable
-fun CameraCropWorkflow() {
-    var capturedPhotoBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var showCropView by remember { mutableStateOf(false) }
-    var croppedImageBytes by remember { mutableStateOf<ByteArray?>(null) }
-
+fun CropSeveralPhotos() {
     val picker = rememberImagePickerKMP(
-        config = ImagePickerKMPConfig()
+        config = ImagePickerKMPConfig(
+            cropConfig = CropConfig(enabled = true, circularCrop = false, cropMultiplePhotos = true, initialAspectRatio = "4:5")
+        )
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Button(
-            onClick = { picker.launchCamera() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Capture Photo")
-        }
-
-        when (val result = picker.result) {
-            is ImagePickerResult.Success -> {
-                val photo = result.photos.first()
-                capturedPhotoBytes = photo.photoBytes
-
-                Spacer(modifier = Modifier.height(16.dp))
-                Text("Captured Photo:")
-                Image(
-                    bitmap = photo.photoBytes.toComposeImageBitmap(),
-                    contentDescription = "Captured photo",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                    contentScale = ContentScale.Crop
-                )
-
-                Button(
-                    onClick = { showCropView = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Crop Photo")
-                }
-            }
-            is ImagePickerResult.Error -> {
-                Text("Error: ${result.exception.message}")
-            }
-            else -> { /* Idle, Dismissed, Loading */ }
-        }
-
-        croppedImageBytes?.let { croppedBytes ->
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("Final Cropped Photo:")
-            Image(
-                bitmap = croppedBytes.toComposeImageBitmap(),
-                contentDescription = "Final cropped photo",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-                contentScale = ContentScale.Crop
-            )
-        }
+    Button(onClick = { picker.launchGallery(allowMultiple = true) }) {
+        Text("Pick and crop photos")
     }
 
-    if (showCropView && capturedPhotoBytes != null) {
+    (picker.result as? ImagePickerResult.Success)?.let { result ->
+        Text("${result.photos.size} photos ready")
+    }
+}
+```
+
+### Customized Editor
+
+Light colors, fewer tools, your own texts, and the editor shown directly with `ImageCropView` for a photo you already have (for example, to crop it again later).
+
+```kotlin
+@Composable
+fun CustomizedCropEditor(
+    photo: PhotoResult,
+    onCropped: (PhotoResult) -> Unit,
+    onClose: () -> Unit
+) {
+    ImageCropView(
+        photoResult = photo,
+        cropConfig = CropConfig(
+            enabled = true,
+            circularCrop = false,
+            colors = CropColors.Light,
+            tools = CropTools(straighten = false, flip = false),
+            texts = CropTexts(title = "Crop your cover", apply = "Done"),
+            output = CropOutputConfig(maxWidth = 1920, format = CropOutputFormat.JPEG, quality = 85)
+        ),
+        onAccept = onCropped,
+        onCancel = onClose,
+        onError = { error -> println("Crop failed: ${error.message}") },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+```
+
+To replace the editor's top bar or bottom panel, pass `header` and/or `bottomBar`. They receive a `CropEditorController` with the editor's state and actions:
+
+```kotlin
+CropConfig(
+    enabled = true,
+    bottomBar = { editor ->
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Button(onClick = editor::rotateLeft) { Text("Rotate") }
+            Button(onClick = { editor.setAspectRatio("1:1") }) { Text("Square") }
+            Button(onClick = editor::undo, enabled = editor.canUndo) { Text("Undo") }
+        }
+    }
+)
+```
+
+### Re-editing a Saved Crop
+
+`onCropApplied` returns what the user chose; pass it back as `initialCrop` to reopen the editor with it.
+
+```kotlin
+@Composable
+fun ReEditableCrop(originalPhoto: PhotoResult, onCropped: (PhotoResult) -> Unit) {
+    var savedCrop by remember { mutableStateOf<CropRequest?>(null) }
+    var editing by remember { mutableStateOf(true) }
+
+    if (editing) {
         ImageCropView(
-            originalImageBytes = capturedPhotoBytes!!,
-            onCropComplete = { croppedBytes ->
-                croppedImageBytes = croppedBytes
-                showCropView = false
+            photoResult = originalPhoto,
+            cropConfig = CropConfig(
+                enabled = true,
+                initialCrop = savedCrop,
+                onCropApplied = { savedCrop = it }
+            ),
+            onAccept = { cropped ->
+                onCropped(cropped)
+                editing = false
             },
-            onDismiss = { showCropView = false },
-            initialAspectRatio = AspectRatio.SQUARE
+            onCancel = { editing = false }
         )
+    } else {
+        Button(onClick = { editing = true }) { Text("Edit crop again") }
+    }
+}
+```
+
+### Crop Without the Editor
+
+`cropImage` crops a photo in code, for example to make a centered avatar from every picked photo. It is a `suspend` function that runs off the main thread.
+
+```kotlin
+@Composable
+fun AutoAvatarExample() {
+    val picker = rememberImagePickerKMP()
+    var avatar by remember { mutableStateOf<PhotoResult?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(picker.result) {
+        val photo = (picker.result as? ImagePickerResult.Success)?.photos?.firstOrNull() ?: return@LaunchedEffect
+        cropImage(
+            photo,
+            CropRequest(
+                area = CropArea.Centered("1:1"),
+                circular = true,
+                output = CropOutputConfig(maxWidth = 512, maxHeight = 512)
+            )
+        ).onSuccess { avatar = it }
+            .onFailure { error = it.message }
+    }
+
+    Column {
+        Button(onClick = { picker.launchGallery(allowMultiple = false) }) { Text("Choose a photo") }
+        avatar?.let { Text("Avatar: ${it.width} × ${it.height}") }
+        error?.let { Text("Error: $it") }
     }
 }
 ```

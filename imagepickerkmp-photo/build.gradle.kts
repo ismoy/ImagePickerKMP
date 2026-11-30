@@ -21,7 +21,7 @@ plugins {
     kotlin("plugin.serialization") version "1.9.22"
 }
 
-version = "1.1.8"
+version = "1.1.9"
 
 kover {
     reports {
@@ -465,7 +465,12 @@ dependencies {
     androidTestImplementation("org.mockito:mockito-android:5.8.0")
     androidTestImplementation("org.mockito.kotlin:mockito-kotlin:5.2.1")
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    // Required by testOptions.execution = "ANDROIDX_TEST_ORCHESTRATOR".
+    androidTestUtil("androidx.test:orchestrator:1.5.1")
+    androidTestUtil("androidx.test.services:test-services:1.5.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.5.4")
+    // Declares the ComponentActivity that createAndroidComposeRule launches.
+    androidTestImplementation("androidx.compose.ui:ui-test-manifest:1.5.4")
 }
 
 detekt {

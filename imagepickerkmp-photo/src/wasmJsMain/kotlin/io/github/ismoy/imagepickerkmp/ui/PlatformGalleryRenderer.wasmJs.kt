@@ -36,6 +36,14 @@ internal actual fun PlatformGalleryRenderer(
     compressionLevel: CompressionLevel?,
     onCropPending: () -> Unit
 ) {
+    val pendingCrop = rememberPendingCropState(resolvePickerCropConfig(enableCrop, cameraCaptureConfig))
+    val deliver: (List<GalleryPhotoResult>) -> Unit = { photos ->
+        if (pendingCrop.offer(photos, multipleSelection = allowMultiple)) {
+            onCropPending()
+        } else {
+            onPhotosSelected(photos)
+        }
+    }
     val launchKey = remember { currentTimeMillis().toString() }
 
     LaunchedEffect(launchKey) {
@@ -73,7 +81,7 @@ internal actual fun PlatformGalleryRenderer(
                                     )
                                     processedCount++
                                     if (processedCount == totalFiles) {
-                                        onPhotosSelected(results)
+                                        deliver(results)
                                         input.remove()
                                     }
                                 })
@@ -81,7 +89,7 @@ internal actual fun PlatformGalleryRenderer(
                             } else {
                                 processedCount++
                                 if (processedCount == totalFiles) {
-                                    onPhotosSelected(results)
+                                    deliver(results)
                                     input.remove()
                                 }
                             }
@@ -101,4 +109,12 @@ internal actual fun PlatformGalleryRenderer(
             onError(e)
         }
     }
+
+    PendingCropHost(
+        state = pendingCrop,
+        onResult = { onPhotosSelected(listOf(it)) },
+        onCancel = onDismiss,
+        onError = onError,
+        onBatchResult = onPhotosSelected
+    )
 }
