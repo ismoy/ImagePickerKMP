@@ -5,13 +5,28 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import io.github.ismoy.imagepickerkmp.crop.CropHandle
 
+internal const val MIN_CROP_SIZE = 100f
+
  internal fun resizeCropRect(
     currentRect: Rect,
     handle: CropHandle,
     dragAmount: Offset,
     canvasSize: Size
+): Rect = resizeCropRect(
+    currentRect = currentRect,
+    handle = handle,
+    dragAmount = dragAmount,
+    bounds = Rect(0f, 0f, canvasSize.width, canvasSize.height)
+)
+
+/** Resizes the crop rect from [handle], no smaller than [minSize], and clips the result to [bounds]. */
+internal fun resizeCropRect(
+    currentRect: Rect,
+    handle: CropHandle,
+    dragAmount: Offset,
+    bounds: Rect,
+    minSize: Float = MIN_CROP_SIZE
 ): Rect {
-    val minSize = 100f
 
     var newRect = when (handle) {
         CropHandle.TOP_LEFT -> {
@@ -53,10 +68,10 @@ import io.github.ismoy.imagepickerkmp.crop.CropHandle
     }
 
     newRect = Rect(
-        left = newRect.left.coerceAtLeast(0f),
-        top = newRect.top.coerceAtLeast(0f),
-        right = newRect.right.coerceAtMost(canvasSize.width),
-        bottom = newRect.bottom.coerceAtMost(canvasSize.height)
+        left = newRect.left.coerceAtLeast(bounds.left),
+        top = newRect.top.coerceAtLeast(bounds.top),
+        right = newRect.right.coerceAtMost(bounds.right),
+        bottom = newRect.bottom.coerceAtMost(bounds.bottom)
     )
 
     return newRect

@@ -1,12 +1,15 @@
 package io.github.ismoy.imagepickerkmp.crop
 
 import io.github.ismoy.imagepickerkmp.camera.ImageProcessor
+import io.github.ismoy.imagepickerkmp.config.CropOutputConfig
+import io.github.ismoy.imagepickerkmp.config.CropOutputFormat
 import io.github.ismoy.imagepickerkmp.picker.PhotoResult
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.useContents
 import platform.Foundation.NSDate
+import platform.Foundation.NSUUID
 import platform.Foundation.timeIntervalSince1970
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
@@ -14,26 +17,34 @@ import platform.UIKit.UIImagePNGRepresentation
 import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
 
+private const val DEFAULT_JPEG_QUALITY = 90
+
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, NativeRuntimeApi::class)
-fun saveCroppedImageIOS(
+internal fun saveCroppedImageIOS(
     image: UIImage,
     originalPhotoResult: PhotoResult,
-    preserveAlpha: Boolean
+    preserveAlpha: Boolean,
+    output: CropOutputConfig = CropOutputConfig(),
+    sourcePath: String? = null
 ): PhotoResult {
     var result: PhotoResult = originalPhotoResult
     try {
         autoreleasepool {
-            val imageData = if (preserveAlpha) {
-                UIImagePNGRepresentation(image)
-            } else {
-                UIImageJPEGRepresentation(image, 0.9)
-            }
+            // UIKit has no WebP encoder, so WebP falls back to the automatic format.
+            val format = output.encodedFormat(needsAlpha = preserveAlpha, webpSupported = false)
+            val quality = output.qualityOr(DEFAULT_JPEG_QUALITY) / 100.0
+            val imageData = encodeWithMetadata(image, format, quality, output.metadata, sourcePath)
+                ?: if (format == CropOutputFormat.PNG) {
+                    UIImagePNGRepresentation(image)
+                } else {
+                    UIImageJPEGRepresentation(image, quality)
+                }
 
             if (imageData != null) {
-                val extension = if (preserveAlpha) "png" else "jpg"
-                val mimeType = if (preserveAlpha) "image/png" else "image/jpeg"
+                val extension = format.fileExtension()
+                val mimeType = format.mimeType()
                 val fileName = "cropped_image_${NSDate().timeIntervalSince1970}.$extension"
-                val fileURL = ImageProcessor.saveImageToTempDirectory(imageData)
+                val fileURL = ImageProcessor.saveDataToTempDirectory(imageData, "${NSUUID().UUIDString}.$extension")
 
                 if (fileURL != null) {
                     val fileSizeInBytes = imageData.length.toLong()

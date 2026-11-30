@@ -3,27 +3,37 @@ package io.github.ismoy.imagepickerkmp.crop
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
-import androidx.compose.ui.geometry.Offset
+import android.graphics.RectF
+import android.net.Uri
+import android.os.Build
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
+import io.github.ismoy.imagepickerkmp.config.CropOutputConfig
+import io.github.ismoy.imagepickerkmp.config.CropOutputFormat
 import io.github.ismoy.imagepickerkmp.config.ImagePickerUiConstants.NUMBER_HUNDRED
-import io.github.ismoy.imagepickerkmp.config.ImagePickerUiConstants.NUMBER_TWO_FLOAT
-import io.github.ismoy.imagepickerkmp.config.ImagePickerUiConstants.PNG_TEXT
 import io.github.ismoy.imagepickerkmp.config.ImagePickerUiConstants.PREFIX_CROPPED_IMAGE
-import io.github.ismoy.imagepickerkmp.config.ImagePickerUiConstants.SUFFIX_PNG
 import io.github.ismoy.imagepickerkmp.logger.PhotoLogger
 import io.github.ismoy.imagepickerkmp.picker.PhotoResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import kotlin.math.min
+import java.io.IOException
+import kotlin.math.ceil
+import kotlin.math.floor
+import android.graphics.Rect as AndroidRect
 
+/** Attempts per crop; each retry after running out of memory decodes at half the resolution. */
+private const val MAX_DECODE_ATTEMPTS = 3
+
+/** Crops the photo as the editor shows it; returns [photoResult] unchanged if cropping fails. */
 internal suspend fun applyCropUtils(
     context: Context,
     photoResult: PhotoResult,
@@ -31,71 +41,57 @@ internal suspend fun applyCropUtils(
     canvasSize: Size,
     isCircularCrop: Boolean,
     zoomLevel: Float = 1f,
-    rotationAngle: Float = 0f
-): PhotoResult = withContext(Dispatchers.IO) {
+    rotationAngle: Float = 0f,
+    flipHorizontal: Boolean = false,
+    output: CropOutputConfig = CropOutputConfig()
+): PhotoResult = cropPhotoAndroid(context, photoResult, isCircularCrop, output) { width, height ->
+    planCrop(width, height, cropRect, canvasSize, zoomLevel, rotationAngle, flipHorizontal, output)
+} ?: photoResult
+
+/**
+ * Crops the original photo without decoding all of it: only the region the crop needs is decoded,
+ * subsampled when the output is smaller, and the result is drawn straight at the output size.
+ * Running out of memory retries at a lower resolution instead of crashing. [planFor] receives the
+ * photo's size after EXIF orientation. Returns null when the photo cannot be cropped.
+ */
+internal suspend fun cropPhotoAndroid(
+    context: Context,
+    photoResult: PhotoResult,
+    isCircularCrop: Boolean,
+    output: CropOutputConfig,
+    planFor: (sourceWidth: Int, sourceHeight: Int) -> CropPlan?
+): PhotoResult? = withContext(Dispatchers.IO) {
     try {
-        val rawBitmap = context.contentResolver
-            .openInputStream(photoResult.uri.toUri())
-            ?.use { BitmapFactory.decodeStream(it) }
+        val uri = photoResult.uri.toUri()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
 
-        val originalBitmap = rawBitmap?.let { bitmap ->
-            val exifOrientation = try {
-                context.contentResolver.openInputStream(photoResult.uri.toUri())?.use { stream ->
-                    ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL
-                    )
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            } catch (_: Exception) {
-                ExifInterface.ORIENTATION_NORMAL
-            }
+        // The editor shows the photo with its EXIF orientation applied; decoders work on raw pixels.
+        val exifMatrix = exifTransform(readExifOrientation(context, uri), bounds.outWidth, bounds.outHeight)
+        val oriented = RectF(0f, 0f, bounds.outWidth.toFloat(), bounds.outHeight.toFloat())
+            .also { exifMatrix.mapRect(it) }
+        val plan = planFor(oriented.width().toInt(), oriented.height().toInt()) ?: return@withContext null
 
-            val exifMatrix = Matrix()
-            when (exifOrientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> exifMatrix.postRotate(90f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> exifMatrix.postRotate(180f)
-                ExifInterface.ORIENTATION_ROTATE_270 -> exifMatrix.postRotate(270f)
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> exifMatrix.postScale(-1f, 1f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> exifMatrix.postScale(1f, -1f)
-                ExifInterface.ORIENTATION_TRANSPOSE -> {
-                    exifMatrix.postRotate(90f)
-                    exifMatrix.postScale(-1f, 1f)
-                }
-                ExifInterface.ORIENTATION_TRANSVERSE -> {
-                    exifMatrix.postRotate(270f)
-                    exifMatrix.postScale(1f, -1f)
-                }
+        var sampleSize = plan.sampleSize()
+        var croppedBitmap: Bitmap? = null
+        for (attempt in 1..MAX_DECODE_ATTEMPTS) {
+            ensureActive()
+            try {
+                croppedBitmap = renderPlan(context, uri, plan, exifMatrix, bounds.outWidth, bounds.outHeight, sampleSize)
+                break
+            } catch (error: OutOfMemoryError) {
+                PhotoLogger.debug("applyCropUtils out of memory at sample $sampleSize, retrying")
+                sampleSize *= 2
             }
-
-            if (!exifMatrix.isIdentity) {
-                Bitmap.createBitmap(
-                    bitmap,
-                    0,
-                    0,
-                    bitmap.width,
-                    bitmap.height,
-                    exifMatrix,
-                    false
-                ).also { bitmap.recycle() }
-            } else {
-                bitmap
-            }
-        } ?: return@withContext photoResult
-
-        val croppedBitmap = try {
-            if (rotationAngle == 0f) {
-                cropUnrotatedBitmap(originalBitmap, cropRect, canvasSize, zoomLevel)
-            } else {
-                cropRotatedBitmap(originalBitmap, cropRect, canvasSize, zoomLevel, rotationAngle)
-            }
-        } finally {
-            originalBitmap.recycle()
-        } ?: return@withContext photoResult
+        }
+        val renderedBitmap = croppedBitmap ?: return@withContext null
+        ensureActive()
 
         val finalBitmap = if (isCircularCrop) {
-            createCircularBitmap(croppedBitmap).also { croppedBitmap.recycle() }
+            createCircularBitmap(renderedBitmap).also { renderedBitmap.recycle() }
         } else {
-            croppedBitmap
+            renderedBitmap
         }
         val croppedWidth = finalBitmap.width
         val croppedHeight = finalBitmap.height
@@ -103,24 +99,24 @@ internal suspend fun applyCropUtils(
         context.cacheDir.listFiles { file -> file.name.startsWith(PREFIX_CROPPED_IMAGE) }
             ?.forEach { it.delete() }
 
-        val usePngOutput = isCircularCrop || finalBitmap.hasAlpha()
+        val format = output.encodedFormat(
+            needsAlpha = isCircularCrop || finalBitmap.hasAlpha(),
+            webpSupported = true
+        )
         val outputFile = File(
             context.cacheDir,
-            "$PREFIX_CROPPED_IMAGE${System.currentTimeMillis()}${if (usePngOutput) SUFFIX_PNG else ".jpg"}"
+            "$PREFIX_CROPPED_IMAGE${System.currentTimeMillis()}.${format.fileExtension()}"
         )
         try {
             FileOutputStream(outputFile).use { outputStream ->
-                val outputFormat = if (usePngOutput) {
-                    Bitmap.CompressFormat.PNG
-                } else {
-                    Bitmap.CompressFormat.JPEG
-                }
-                val outputQuality = if (usePngOutput) NUMBER_HUNDRED else 95
-                finalBitmap.compress(outputFormat, outputQuality, outputStream)
+                val quality = if (format == CropOutputFormat.PNG) NUMBER_HUNDRED else output.qualityOr(95)
+                finalBitmap.compress(format.toCompressFormat(quality), quality, outputStream)
             }
         } finally {
             finalBitmap.recycle()
         }
+        ensureActive()
+        copyCropMetadata(context, uri, outputFile, output.metadata, croppedWidth, croppedHeight)
 
         PhotoResult(
             uri = outputFile.absolutePath,
@@ -128,92 +124,152 @@ internal suspend fun applyCropUtils(
             height = croppedHeight,
             fileName = outputFile.name,
             fileSize = outputFile.length(),
-            mimeType = if (usePngOutput) PNG_TEXT else "image/jpeg"
+            mimeType = format.mimeType()
         )
     } catch (exception: Exception) {
+        if (exception is kotlinx.coroutines.CancellationException) throw exception
         PhotoLogger.debug("applyCropUtils error: ${exception.javaClass.simpleName}")
-        photoResult
+        null
+    } catch (error: OutOfMemoryError) {
+        PhotoLogger.debug("applyCropUtils out of memory")
+        null
     }
 }
 
-private fun cropUnrotatedBitmap(
-    bitmap: Bitmap,
-    cropRect: Rect,
-    canvasSize: Size,
-    zoomLevel: Float
+/** Decodes the region [plan] needs at [sampleSize] and draws it at the output size. */
+@Suppress("LongParameterList")
+private fun renderPlan(
+    context: Context,
+    uri: Uri,
+    plan: CropPlan,
+    exifMatrix: Matrix,
+    rawWidth: Int,
+    rawHeight: Int,
+    sampleSize: Int
 ): Bitmap? {
-    val displayScale = displayScale(bitmap, canvasSize, zoomLevel) ?: return null
-    val imageOffset = Offset(
-        x = (canvasSize.width - bitmap.width * displayScale) / NUMBER_TWO_FLOAT,
-        y = (canvasSize.height - bitmap.height * displayScale) / NUMBER_TWO_FLOAT
+    val rawToOriented = Matrix(exifMatrix)
+    val orientedToRaw = Matrix().also { rawToOriented.invert(it) }
+    val rawRegionF = RectF(
+        plan.sourceRegion.left, plan.sourceRegion.top, plan.sourceRegion.right, plan.sourceRegion.bottom
+    ).also { orientedToRaw.mapRect(it) }
+    val rawRegion = AndroidRect(
+        floor(rawRegionF.left).toInt().coerceIn(0, rawWidth - 1),
+        floor(rawRegionF.top).toInt().coerceIn(0, rawHeight - 1),
+        ceil(rawRegionF.right).toInt().coerceIn(1, rawWidth),
+        ceil(rawRegionF.bottom).toInt().coerceIn(1, rawHeight)
     )
-    val sourceLeft = ((cropRect.left - imageOffset.x) / displayScale).toInt()
-    val sourceTop = ((cropRect.top - imageOffset.y) / displayScale).toInt()
-    val sourceRight = ((cropRect.right - imageOffset.x) / displayScale).toInt()
-    val sourceBottom = ((cropRect.bottom - imageOffset.y) / displayScale).toInt()
+    val (decoded, decodedRegion) = decodeRegion(context, uri, rawRegion, rawWidth, rawHeight, sampleSize)
+        ?: return null
 
-    val cropLeft = sourceLeft.coerceIn(0, bitmap.width - 1)
-    val cropTop = sourceTop.coerceIn(0, bitmap.height - 1)
-    val cropRight = sourceRight.coerceIn(cropLeft + 1, bitmap.width)
-    val cropBottom = sourceBottom.coerceIn(cropTop + 1, bitmap.height)
-
-    return Bitmap.createBitmap(
-        bitmap,
-        cropLeft,
-        cropTop,
-        cropRight - cropLeft,
-        cropBottom - cropTop
-    )
+    try {
+        val output = Bitmap.createBitmap(plan.outputWidth, plan.outputHeight, Bitmap.Config.ARGB_8888)
+        output.setHasAlpha(decoded.hasAlpha())
+        // Decoded pixels -> raw pixels -> oriented source -> output, the same steps as the editor.
+        val matrix = Matrix().apply {
+            setScale(
+                decodedRegion.width().toFloat() / decoded.width,
+                decodedRegion.height().toFloat() / decoded.height
+            )
+            postTranslate(decodedRegion.left.toFloat(), decodedRegion.top.toFloat())
+            postConcat(rawToOriented)
+            postTranslate(-plan.sourceCenter.x, -plan.sourceCenter.y)
+            if (plan.flipHorizontal) postScale(-1f, 1f)
+            postRotate(plan.rotationDegrees)
+            postTranslate(plan.translation.x, plan.translation.y)
+            postScale(plan.outputScale, plan.outputScale)
+        }
+        Canvas(output).drawBitmap(decoded, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        return output
+    } finally {
+        decoded.recycle()
+    }
 }
 
-private fun cropRotatedBitmap(
-    bitmap: Bitmap,
-    cropRect: Rect,
-    canvasSize: Size,
-    zoomLevel: Float,
-    rotationAngle: Float
-): Bitmap? {
-    val displayScale = displayScale(bitmap, canvasSize, zoomLevel) ?: return null
-    val outputWidth = (cropRect.width / displayScale).toInt()
-    val outputHeight = (cropRect.height / displayScale).toInt()
-    if (outputWidth <= 0 || outputHeight <= 0) return null
-
-    val outputConfig = if (bitmap.config == Bitmap.Config.RGB_565) {
-        Bitmap.Config.RGB_565
-    } else {
-        Bitmap.Config.ARGB_8888
+/**
+ * Decodes [region] of the raw photo at [sampleSize]. Formats the region decoder cannot read fall
+ * back to decoding the whole photo, subsampled to stay within [MAX_DECODE_PIXELS].
+ * Returns the bitmap and the raw region it covers.
+ */
+@Suppress("LongParameterList")
+private fun decodeRegion(
+    context: Context,
+    uri: Uri,
+    region: AndroidRect,
+    rawWidth: Int,
+    rawHeight: Int,
+    sampleSize: Int
+): Pair<Bitmap, AndroidRect>? {
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
     }
-    val output = Bitmap.createBitmap(outputWidth, outputHeight, outputConfig)
-    output.setHasAlpha(bitmap.hasAlpha())
-
-    val sourceToCrop = Matrix().apply {
-        postTranslate(-bitmap.width / NUMBER_TWO_FLOAT, -bitmap.height / NUMBER_TWO_FLOAT)
-        postRotate(rotationAngle)
-        postTranslate(
-            canvasSize.width / (NUMBER_TWO_FLOAT * displayScale) - cropRect.left / displayScale,
-            canvasSize.height / (NUMBER_TWO_FLOAT * displayScale) - cropRect.top / displayScale
-        )
+    val regionBitmap = try {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val decoder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                BitmapRegionDecoder.newInstance(stream)
+            } else {
+                @Suppress("DEPRECATION")
+                BitmapRegionDecoder.newInstance(stream, false)
+            }
+            try {
+                decoder?.decodeRegion(region, options)
+            } finally {
+                decoder?.recycle()
+            }
+        }
+    } catch (_: IOException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
     }
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    Canvas(output).drawBitmap(bitmap, sourceToCrop, paint)
-    return output
+    if (regionBitmap != null) return regionBitmap to region
+
+    var fullSample = sampleSize
+    while (rawWidth.toLong() * rawHeight / (fullSample.toLong() * fullSample) > MAX_DECODE_PIXELS) fullSample *= 2
+    options.inSampleSize = fullSample
+    val fullBitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: return null
+    return fullBitmap to AndroidRect(0, 0, rawWidth, rawHeight)
 }
 
-private fun displayScale(
-    bitmap: Bitmap,
-    canvasSize: Size,
-    zoomLevel: Float
-): Float? {
-    if (bitmap.width <= 0 || bitmap.height <= 0 ||
-        canvasSize.width <= 0f || canvasSize.height <= 0f || zoomLevel <= 0f
-    ) {
-        return null
-    }
+private fun readExifOrientation(context: Context, uri: Uri): Int = try {
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    } ?: ExifInterface.ORIENTATION_NORMAL
+} catch (_: Exception) {
+    ExifInterface.ORIENTATION_NORMAL
+}
 
-    val fitScale = min(
-        canvasSize.width / bitmap.width.toFloat(),
-        canvasSize.height / bitmap.height.toFloat()
-    )
-    val result = fitScale * zoomLevel
-    return result.takeIf { it.isFinite() && it > 0f }
+/** Maps raw pixels to EXIF-oriented pixels, moved so the oriented image starts at (0, 0). */
+private fun exifTransform(orientation: Int, width: Int, height: Int): Matrix {
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.postRotate(90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.postRotate(270f)
+            matrix.postScale(1f, -1f)
+        }
+    }
+    val bounds = RectF(0f, 0f, width.toFloat(), height.toFloat()).also { matrix.mapRect(it) }
+    matrix.postTranslate(-bounds.left, -bounds.top)
+    return matrix
+}
+
+@Suppress("DEPRECATION")
+private fun CropOutputFormat.toCompressFormat(quality: Int): Bitmap.CompressFormat = when (this) {
+    CropOutputFormat.PNG -> Bitmap.CompressFormat.PNG
+    CropOutputFormat.WEBP -> when {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> Bitmap.CompressFormat.WEBP
+        quality >= NUMBER_HUNDRED -> Bitmap.CompressFormat.WEBP_LOSSLESS
+        else -> Bitmap.CompressFormat.WEBP_LOSSY
+    }
+    CropOutputFormat.JPEG, CropOutputFormat.AUTO -> Bitmap.CompressFormat.JPEG
 }

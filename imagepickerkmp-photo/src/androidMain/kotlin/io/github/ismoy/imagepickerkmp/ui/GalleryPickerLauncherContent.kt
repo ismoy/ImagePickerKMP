@@ -60,15 +60,24 @@ internal fun GalleryPickerLauncherContent(config: GalleryPickerConfig) {
         )
     }
 
+    // Several photos are cropped one after the other when CropConfig.cropMultiplePhotos is on.
+    val batchCropConfig = remember(config.enableCrop, config.cameraCaptureConfig) {
+        resolvePickerCropConfig(config.enableCrop, config.cameraCaptureConfig)
+    }
+    val batchCrop = rememberPendingCropState(batchCropConfig)
+    val onMultiplePhotos: (List<GalleryPhotoResult>) -> Unit = { photos ->
+        if (!batchCrop.offer(photos, multipleSelection = true)) config.onPhotosSelected(photos)
+    }
+
     val multiplePickerLauncher = if (effectiveGalleryConfig.forceGalleryOnly) {
         rememberGalleryOnlyMultiplePickerLauncher(
-            config.context, config.onPhotosSelected, config.onError, config.onDismiss,
+            config.context, onMultiplePhotos, config.onError, config.onDismiss,
             config.compressionLevel, config.includeExif,
             config.selectionLimit, mimeTypesArray, config.mimeTypeMismatchMessage
         )
     } else {
         rememberMultiplePickerLauncher(
-            config.context, config.onPhotosSelected, config.onError, config.onDismiss,
+            config.context, onMultiplePhotos, config.onError, config.onDismiss,
             config.compressionLevel, config.includeExif,
             config.selectionLimit, mimeTypesArray, config.mimeTypeMismatchMessage
         )
@@ -109,8 +118,17 @@ internal fun GalleryPickerLauncherContent(config: GalleryPickerConfig) {
                 },
                 onAccept = { state.acceptCrop(it) },
                 onCancel = { state.cancelCrop() },
-                onSkip = { state.skipCrop() }
+                onSkip = { state.skipCrop() },
+                onError = { state.failCrop(it) }
             )
         }
     }
+
+    PendingCropHost(
+        state = batchCrop,
+        onResult = { config.onPhotosSelected(listOf(it)) },
+        onCancel = config.onDismiss,
+        onError = config.onError,
+        onBatchResult = config.onPhotosSelected
+    )
 }

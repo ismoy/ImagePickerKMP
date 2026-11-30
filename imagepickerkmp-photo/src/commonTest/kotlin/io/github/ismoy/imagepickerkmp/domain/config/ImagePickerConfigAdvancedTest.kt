@@ -90,8 +90,8 @@ class ImagePickerConfigAdvancedTest {
     }
 
     @Test
-    fun cropConfig_defaultFreeformCrop_isFalse() {
-        assertFalse(CropConfig().freeformCrop)
+    fun cropConfig_defaultFreeformCrop_isTrue() {
+        assertTrue(CropConfig().freeformCrop)
     }
 
     @Test

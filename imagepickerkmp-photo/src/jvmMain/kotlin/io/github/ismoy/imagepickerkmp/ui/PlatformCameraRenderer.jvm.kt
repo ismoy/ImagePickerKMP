@@ -14,7 +14,10 @@ internal actual fun PlatformCameraRenderer(
 ) {
     // On JVM, we can only access the file gallery
     // No camera is available, so we launch the file selector directly
-    
+    val pendingCrop = rememberPendingCropState(
+        resolvePickerCropConfig(config.enableCrop, config.cameraCaptureConfig)
+    )
+
     JvmFilePicker(
         onPhotosSelected = { galleryResults ->
             if (galleryResults.size == 1) {
@@ -26,7 +29,11 @@ internal actual fun PlatformCameraRenderer(
                     fileName = galleryResult.fileName,
                     fileSize = galleryResult.fileSize
                 )
-                config.onPhotoCaptured(photoResult)
+                if (pendingCrop.offer(photoResult)) {
+                    config.onCropPending()
+                } else {
+                    config.onPhotoCaptured(photoResult)
+                }
             } else {
                 config.onDismiss()
             }
@@ -41,5 +48,13 @@ internal actual fun PlatformCameraRenderer(
         mimeTypes = listOf(MimeType.IMAGE_JPEG, MimeType.IMAGE_PNG),
         selectionLimit = 1,
         fileFilterDescription = "Images"
+    )
+
+    PendingCropHost(
+        state = pendingCrop,
+        onResult = config.onPhotoCaptured,
+        onCancel = config.onDismiss,
+        onError = config.onError,
+        onBatchResult = { photos -> photos.firstOrNull()?.let(config.onPhotoCaptured) }
     )
 }

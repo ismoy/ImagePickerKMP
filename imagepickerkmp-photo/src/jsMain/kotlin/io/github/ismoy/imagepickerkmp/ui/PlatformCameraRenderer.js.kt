@@ -53,6 +53,9 @@ private fun isMobileContext(): Boolean {
 internal actual fun PlatformCameraRenderer(
     config: ImagePickerConfig
 ) {
+    val pendingCrop = rememberPendingCropState(
+        resolvePickerCropConfig(config.enableCrop, config.cameraCaptureConfig)
+    )
     val launchKey = remember {
         "${js("Date.now()")}-${config.hashCode()}"
     }
@@ -73,7 +76,7 @@ internal actual fun PlatformCameraRenderer(
                             width = result.width as Int,
                             height = result.height as Int
                         )
-                        config.onPhotoCaptured(photoResult)
+                        if (pendingCrop.offer(photoResult)) config.onCropPending() else config.onPhotoCaptured(photoResult)
                     },
                     onError = { error ->
                         config.onError(Exception(error))
@@ -92,7 +95,7 @@ internal actual fun PlatformCameraRenderer(
                             width = result.width as Int,
                             height = result.height as Int
                         )
-                        config.onPhotoCaptured(photoResult)
+                        if (pendingCrop.offer(photoResult)) config.onCropPending() else config.onPhotoCaptured(photoResult)
                     },
                     onError = { error ->
                         config.onError(Exception(error))
@@ -106,6 +109,14 @@ internal actual fun PlatformCameraRenderer(
             config.onError(e)
         }
     }
+
+    PendingCropHost(
+        state = pendingCrop,
+        onResult = config.onPhotoCaptured,
+        onCancel = config.onDismiss,
+        onError = config.onError,
+        onBatchResult = { photos -> photos.firstOrNull()?.let(config.onPhotoCaptured) }
+    )
 }
 
 private fun handleCameraCapture(

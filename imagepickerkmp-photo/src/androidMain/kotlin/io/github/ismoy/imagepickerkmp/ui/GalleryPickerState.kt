@@ -87,4 +87,11 @@ internal class GalleryPickerState(
         showCropView = false
         config.onDismiss()
     }
+
+    /** Closes the crop editor and reports that the photo could not be cropped. */
+    fun failCrop(error: Exception) {
+        selectedPhotoForCrop = null
+        showCropView = false
+        config.onError(error)
+    }
 }

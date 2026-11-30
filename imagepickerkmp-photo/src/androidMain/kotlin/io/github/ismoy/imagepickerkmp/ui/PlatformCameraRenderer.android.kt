@@ -86,7 +86,8 @@ internal actual fun PlatformCameraRenderer(config: ImagePickerConfig) {
                 },
                 onAccept = { state.acceptCrop(it) },
                 onCancel = { state.cancelCrop() },
-                onSkip = { state.skipCrop() }
+                onSkip = { state.skipCrop() },
+                onError = { state.failCrop(it) }
             )
         }
     }

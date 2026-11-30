@@ -365,7 +365,7 @@ player.seekTo(30_000L)
 |---------|:-------:|:---:|:-------:|:------:|:----:|
 | Photo — Camera | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Photo — Gallery | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Photo — Crop | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Photo — Crop | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Photo — EXIF | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Video — Camera | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Video — Gallery | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -646,6 +646,13 @@ sequenceDiagram
           <sub><b>fanqieVip</b></sub>
         </a><br />
         <a href="https://github.com/ismoy/ImagePickerKMP/commits?author=fanqieVip" title="Contributions">💻</a>
+      </td>
+      <td align="center" valign="top" width="14.28%">
+        <a href="https://github.com/lerchenflo">
+          <img src="https://avatars.githubusercontent.com/u/126778614?v=4" width="100px;" alt="lerchenflo"/><br />
+          <sub><b>lerchenflo</b></sub>
+        </a><br />
+        <a href="https://github.com/ismoy/ImagePickerKMP/commits?author=lerchenflo" title="Contributions">💻</a>
       </td>
     </tr>
   </tbody>

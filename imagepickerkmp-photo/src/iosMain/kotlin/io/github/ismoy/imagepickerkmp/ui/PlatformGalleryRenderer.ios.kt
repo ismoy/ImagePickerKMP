@@ -1,6 +1,7 @@
 package io.github.ismoy.imagepickerkmp.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -48,9 +49,22 @@ internal actual fun PlatformGalleryRenderer(
         }
     }
 
+    // Several photos are cropped one after the other when CropConfig.cropMultiplePhotos is on.
+    val batchCropConfig = remember(enableCrop, cameraCaptureConfig) {
+        resolvePickerCropConfig(enableCrop, cameraCaptureConfig)
+    }
+    val batchCrop = rememberPendingCropState(batchCropConfig)
+    val deliverPhotos: (List<GalleryPhotoResult>) -> Unit = { photos ->
+        if (photos.size > 1 && batchCrop.offer(photos, multipleSelection = true)) {
+            currentOnCropPending()
+        } else {
+            currentOnPhotosSelected(photos)
+        }
+    }
+
     LaunchedEffect(Unit) {
         state.launchGalleryFlow(
-            currentOnPhotosSelected,
+            deliverPhotos,
             currentOnError,
             currentOnDismiss,
             currentOnCropPending
@@ -85,8 +99,17 @@ internal actual fun PlatformGalleryRenderer(
                 ),
                 onAccept = { state.acceptCrop(it, currentOnPhotosSelected) },
                 onCancel = { state.cancelCrop() },
-                onSkip = { state.skipCrop(currentOnPhotosSelected) }
+                onSkip = { state.skipCrop(currentOnPhotosSelected) },
+                onError = { state.failCrop(it) }
             )
         }
     }
+
+    PendingCropHost(
+        state = batchCrop,
+        onResult = { currentOnPhotosSelected(listOf(it)) },
+        onCancel = { currentOnDismiss() },
+        onError = { currentOnError(it) },
+        onBatchResult = { currentOnPhotosSelected(it) }
+    )
 }

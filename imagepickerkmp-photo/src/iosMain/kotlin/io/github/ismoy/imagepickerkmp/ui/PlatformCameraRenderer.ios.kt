@@ -84,7 +84,8 @@ internal actual fun PlatformCameraRenderer(
                 },
                 onAccept = { state.acceptCrop(it) },
                 onCancel = { state.cancelCrop() },
-                onSkip = { state.skipCrop() }
+                onSkip = { state.skipCrop() },
+                onError = { state.failCrop(it) }
             )
         }
     }

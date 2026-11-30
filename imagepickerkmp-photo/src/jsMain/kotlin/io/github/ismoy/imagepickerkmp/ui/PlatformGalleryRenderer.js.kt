@@ -24,13 +24,29 @@ internal actual fun PlatformGalleryRenderer(
     compressionLevel: CompressionLevel?,
     onCropPending: () -> Unit
 ) {
+    val pendingCrop = rememberPendingCropState(resolvePickerCropConfig(enableCrop, cameraCaptureConfig))
+
     JsFilePicker(
-        onPhotosSelected = onPhotosSelected,
+        onPhotosSelected = { photos ->
+            if (pendingCrop.offer(photos, multipleSelection = allowMultiple)) {
+                onCropPending()
+            } else {
+                onPhotosSelected(photos)
+            }
+        },
         onError = onError,
         onDismiss = onDismiss,
         allowMultiple = allowMultiple,
         mimeTypes = mimeTypes,
         selectionLimit = selectionLimit,
         fileFilterDescription = fileFilterDescription
+    )
+
+    PendingCropHost(
+        state = pendingCrop,
+        onResult = { onPhotosSelected(listOf(it)) },
+        onCancel = onDismiss,
+        onError = onError,
+        onBatchResult = onPhotosSelected
     )
 }
