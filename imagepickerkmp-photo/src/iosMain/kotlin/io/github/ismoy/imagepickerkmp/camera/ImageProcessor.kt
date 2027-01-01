@@ -18,6 +18,7 @@ import platform.UIKit.UIGraphicsEndImageContext
 import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
+import kotlin.math.round
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 internal object ImageProcessor {
@@ -74,13 +75,17 @@ internal object ImageProcessor {
         }
     }
 
+    /**
+     * Draws [image] at [newSize], rounded to whole pixels: on a fractional size the last column and
+     * row are only partly covered and turn into a white edge in the JPEG.
+     */
     private fun resizeImage(image: UIImage, newSize: kotlinx.cinterop.CValue<platform.CoreGraphics.CGSize>): UIImage {
         var resizedImage: UIImage? = null
         autoreleasepool {
-            UIGraphicsBeginImageContextWithOptions(newSize, false, 1.0)
-            newSize.useContents {
-                image.drawInRect(CGRectMake(0.0, 0.0, width, height))
-            }
+            val wholeWidth = newSize.useContents { round(width) }
+            val wholeHeight = newSize.useContents { round(height) }
+            UIGraphicsBeginImageContextWithOptions(CGSizeMake(wholeWidth, wholeHeight), false, 1.0)
+            image.drawInRect(CGRectMake(0.0, 0.0, wholeWidth, wholeHeight))
             resizedImage = UIGraphicsGetImageFromCurrentImageContext()
             UIGraphicsEndImageContext()
         }

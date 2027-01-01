@@ -32,6 +32,7 @@ import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.posix.memcpy
+import kotlin.math.round
 
 
 private class SynchronizedCache<V> {
@@ -224,12 +225,16 @@ private fun resizeImageIfNeededIOS(image: UIImage, maxSize: Double): UIImage {
     }
 }
 
+/**
+ * Draws [image] at [newSize], rounded to whole points: on a fractional size the last column and row
+ * are only partly covered and turn into a white edge in the JPEG.
+ */
 @OptIn(ExperimentalForeignApi::class)
 private fun resizeImageIOS(image: UIImage, newSize: CValue<CGSize>): UIImage {
-    UIGraphicsBeginImageContextWithOptions(newSize, false, 0.0)
-    newSize.useContents {
-        image.drawInRect(CGRectMake(0.0, 0.0, width, height))
-    }
+    val wholeWidth = newSize.useContents { round(width) }
+    val wholeHeight = newSize.useContents { round(height) }
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(wholeWidth, wholeHeight), false, 0.0)
+    image.drawInRect(CGRectMake(0.0, 0.0, wholeWidth, wholeHeight))
     val resizedImage = UIGraphicsGetImageFromCurrentImageContext()
     UIGraphicsEndImageContext()
     return resizedImage ?: image
